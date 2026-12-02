@@ -6,6 +6,7 @@ urlpatterns = [
     path('producto/<int:producto_id>/editar/', views.editar_producto, name='editar_producto'),
     path('producto/<int:producto_id>/baja/', views.dar_baja_producto, name='dar_baja_producto'),
     path('descargar/', views.descargar_inventario, name='descargar_inventario'),
+    path('descargar/<int:descarga_id>/comprobante-pdf/', views.descargar_comprobante_venta_pdf, name='descargar_comprobante_venta_pdf'),
     path('cotizaciones/', views.cotizaciones, name='cotizaciones'),
     path('cotizaciones/pdf/', views.generar_cotizacion_pdf, name='generar_cotizacion_pdf'),
     path('cotizaciones/<int:cotizacion_id>/pdf/', views.descargar_cotizacion_pdf, name='descargar_cotizacion_pdf'),

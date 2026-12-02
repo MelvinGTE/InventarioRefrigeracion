@@ -112,6 +112,10 @@ USE_I18N = True
 
 USE_TZ = True
 
+# Formato numérico de Guatemala (punto decimal y coma para miles)
+USE_THOUSAND_SEPARATOR = True
+
+FORMAT_MODULE_PATH = ['config.formats']
 
 # Static files (CSS, JavaScript, Images)
 # https://docs.djangoproject.com/en/5.2/howto/static-files/

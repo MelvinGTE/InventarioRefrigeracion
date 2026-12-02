@@ -239,6 +239,7 @@
                     <th>Tipo</th>
                     <th>Repuestos Adquiridos</th>
                     <th style="text-align: right;">Total</th>
+                    <th>Comprobante</th>
                 </tr>
             </thead>
             <tbody>
@@ -278,14 +279,88 @@
                     <td style="text-align: right; white-space: nowrap;">
                         <strong style="color: var(--success); font-size: 0.96rem;">Q {{ desc.total_descontado|floatformat:2 }}</strong>
                     </td>
+                    <td style="white-space: nowrap;">
+                        {% if desc.motivo == 'venta' %}
+                            <div style="display: flex; flex-wrap: wrap; gap: 0.35rem;">
+                                <button type="button" class="btn btn-secondary btn-sm" data-open-modal="modalCliVenta{{ desc.id }}">Ver</button>
+                                <a href="{% url 'descargar_comprobante_venta_pdf' desc.id %}" class="btn btn-primary btn-sm">PDF</a>
+                            </div>
+                        {% else %}
+                            <span style="color: var(--slate-400); font-size: 0.82rem;">—</span>
+                        {% endif %}
+                    </td>
                 </tr>
                 {% empty %}
                 <tr>
-                    <td colspan="5" style="text-align: center; color: var(--slate-400); padding: 1.75rem;">Este cliente aún no tiene compras directas en mostrador registradas.</td>
+                    <td colspan="6" style="text-align: center; color: var(--slate-400); padding: 1.75rem;">Este cliente aún no tiene compras directas en mostrador registradas.</td>
                 </tr>
                 {% endfor %}
             </tbody>
         </table>
     </div>
 </div>
+
+<!-- MODALES DE VISTA PREVIA DE COMPROBANTES DE VENTA DEL CLIENTE -->
+{% for desc in descargas %}
+    {% if desc.motivo == 'venta' %}
+    <div id="modalCliVenta{{ desc.id }}" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+        <div class="modal-box" style="max-width: 640px;">
+            <div class="modal-header">
+                <div>
+                    <div style="display: flex; align-items: center; gap: 0.5rem;">
+                        <h2 class="card-title" style="margin-bottom: 0;">Comprobante VTA-{{ desc.id|stringformat:"04d" }}</h2>
+                        <span class="badge badge-success">Mostrador</span>
+                    </div>
+                    <small style="color: var(--slate-600);">Cliente: <strong>{{ cliente.nombre }}</strong> &bull; {{ desc.fecha|date:"d/m/Y H:i" }}</small>
+                </div>
+                <button type="button" class="modal-close-btn" data-close-modal="modalCliVenta{{ desc.id }}">&times;</button>
+            </div>
+
+            {% if desc.nota_salida %}
+            <div style="background: var(--bg-surface); border: 1px solid var(--slate-200); border-radius: var(--radius-md); padding: 0.85rem; margin-bottom: 1rem;">
+                <small style="color: var(--slate-600); font-weight: 700; text-transform: uppercase; font-size: 0.72rem;">Referencia / Observaciones</small>
+                <p style="font-size: 0.9rem; margin-top: 0.25rem;">{{ desc.nota_salida }}</p>
+            </div>
+            {% endif %}
+
+            <div class="table-responsive" style="margin-bottom: 1rem;">
+                <table style="font-size: 0.86rem;">
+                    <thead>
+                        <tr>
+                            <th style="text-align: center;">Cant.</th>
+                            <th>Repuesto / Producto</th>
+                            <th style="text-align: right;">P. Unit.</th>
+                            <th style="text-align: right;">Subtotal</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for item in desc.detalles.all %}
+                        <tr>
+                            <td style="text-align: center;"><strong>{{ item.cantidad }}</strong></td>
+                            <td>{{ item.producto.nombre }}</td>
+                            <td style="text-align: right;">Q {{ item.precio_unitario|floatformat:2 }}</td>
+                            <td style="text-align: right;">Q {{ item.subtotal|floatformat:2 }}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+
+            <div class="summary-box" style="margin-top: 0; padding: 0.75rem 1rem;">
+                <strong>Total Pagado</strong>
+                <span class="summary-total" style="font-size: 1.15rem;">Q {{ desc.total_descontado|floatformat:2 }}</span>
+            </div>
+
+            <div style="margin-top: 0.85rem; padding: 0.75rem 0.9rem; background: var(--accent-warm-light); border-left: 3.5px solid var(--accent-warm); border-radius: var(--radius-sm); font-size: 0.8rem; color: var(--slate-800);">
+                <strong>Condiciones:</strong> Una vez entregados los repuestos, <strong>no se aceptan cambios ni devoluciones</strong>. Este comprobante no sustituye a la factura contable o electrónica (FEL).
+            </div>
+
+            <div style="margin-top: 1.15rem; display: flex; justify-content: flex-end; gap: 0.65rem;">
+                <a href="{% url 'descargar_comprobante_venta_pdf' desc.id %}" class="btn btn-secondary btn-sm">Descargar PDF</a>
+                <button type="button" class="btn btn-primary btn-sm" data-close-modal="modalCliVenta{{ desc.id }}">Cerrar</button>
+            </div>
+        </div>
+    </div>
+    {% endif %}
+{% endfor %}
 {% endblock %}

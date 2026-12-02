@@ -417,6 +417,9 @@ def descargar_inventario(request):
                 descarga.total_descontado = total_salida
                 descarga.save()
 
+            if descarga.motivo == 'venta':
+                request.session['ultima_venta_id'] = descarga.id
+
             messages.success(
                 request,
                 f'Salida #{descarga.id} registrada correctamente. Total descontado: Q {total_salida:,.2f}.'
@@ -425,6 +428,11 @@ def descargar_inventario(request):
 
         except ValueError as e:
             messages.error(request, str(e))
+
+    ultima_venta_id = request.session.pop('ultima_venta_id', None)
+    venta_reciente = None
+    if ultima_venta_id:
+        venta_reciente = DescargaInventario.objects.filter(id=ultima_venta_id, motivo='venta').first()
 
     productos = Producto.objects.filter(activo=True, cantidad__gt=0)
     clientes = Cliente.objects.all()
@@ -441,7 +449,210 @@ def descargar_inventario(request):
         'productos': productos,
         'clientes': clientes,
         'historial': historial,
+        'venta_reciente': venta_reciente,
     })
+
+
+# ==============================================================================
+# 2.1 COMPROBANTE DE VENTA EN MOSTRADOR (PDF CORPORATIVO TECNI SOLUTION)
+# ==============================================================================
+@login_required
+def descargar_comprobante_venta_pdf(request, descarga_id):
+    descarga = get_object_or_404(
+        DescargaInventario.objects.select_related('cliente').prefetch_related('detalles__producto'),
+        id=descarga_id
+    )
+    if descarga.motivo != 'venta':
+        messages.warning(
+            request,
+            f'La salida #{descarga.id:04d} no corresponde a una venta directa en mostrador.'
+        )
+        return redirect(request.META.get('HTTP_REFERER', 'descargar_inventario'))
+
+    cliente = descarga.cliente
+    nombre_cli = descarga.nombre_destinatario
+    tel_cli = cliente.telefono if cliente else "No registrado"
+    dir_cli = cliente.direccion if cliente else "Mostrador / Entrega directa"
+
+    buffer = BytesIO()
+    doc = SimpleDocTemplate(
+        buffer,
+        pagesize=letter,
+        rightMargin=40,
+        leftMargin=40,
+        topMargin=36,
+        bottomMargin=48,
+        title=f"Comprobante de Venta VTA-{descarga.id:04d} - {nombre_cli}",
+        author="TECNI SOLUTION"
+    )
+    styles = getSampleStyleSheet()
+    elements = []
+
+    label_style = ParagraphStyle(
+        'VentaLabel',
+        parent=styles['Normal'],
+        fontName='Helvetica-Bold',
+        fontSize=7.5,
+        textColor=BRAND_SLATE,
+        leading=10
+    )
+    val_style = ParagraphStyle(
+        'VentaVal',
+        parent=styles['Normal'],
+        fontName='Helvetica-Bold',
+        fontSize=9.5,
+        textColor=BRAND_NAVY,
+        leading=12
+    )
+    body_style = ParagraphStyle(
+        'VentaBody',
+        parent=styles['Normal'],
+        fontName='Helvetica',
+        fontSize=9,
+        textColor=colors.HexColor('#1e293b'),
+        leading=12.5
+    )
+    note_style = ParagraphStyle(
+        'VentaNote',
+        parent=styles['Normal'],
+        fontName='Helvetica-Oblique',
+        fontSize=8.2,
+        textColor=BRAND_SLATE,
+        leading=11.5
+    )
+
+    fecha_venta = formatear_fecha_local(descarga.fecha, '%d/%m/%Y %H:%M')
+    fecha_emision_doc = formatear_fecha_local(timezone.now(), '%d/%m/%Y %H:%M')
+
+    # 1. Banner Corporativo TECNI SOLUTION (sin usuario que registró la venta)
+    elements.append(_construir_banner_documento(
+        doc_tipo="Comprobante de Venta",
+        folio=f"VTA-{descarga.id:04d}",
+        fecha_texto=f"Fecha: {fecha_venta}",
+        extra_badge="Venta en Mostrador"
+    ))
+    elements.append(Spacer(1, 14))
+
+    # 2. Ficha del Cliente y Datos de Entrega
+    datos_ficha = [
+        [
+            Paragraph("CLIENTE / COMPRADOR", label_style),
+            Paragraph("TELÉFONO DE CONTACTO", label_style),
+        ],
+        [
+            Paragraph(nombre_cli, val_style),
+            Paragraph(tel_cli, val_style),
+        ],
+        [
+            Paragraph("DIRECCIÓN", label_style),
+            Paragraph("MODALIDAD DE ENTREGA", label_style),
+        ],
+        [
+            Paragraph(dir_cli, body_style),
+            Paragraph("Entrega inmediata en mostrador", val_style),
+        ],
+    ]
+    if descarga.nota_salida:
+        datos_ficha.extend([
+            [
+                Paragraph("REFERENCIA / OBSERVACIONES", label_style),
+                Paragraph("COMPROBANTE INTERNO", label_style),
+            ],
+            [
+                Paragraph(descarga.nota_salida, body_style),
+                Paragraph(f"Salida #{descarga.id:04d}", val_style),
+            ],
+        ])
+
+    tabla_ficha = Table(datos_ficha, colWidths=[310, 222])
+    tabla_ficha.setStyle(TableStyle([
+        ('BACKGROUND', (0, 0), (-1, -1), BRAND_SURFACE),
+        ('BOX', (0, 0), (-1, -1), 0.75, BRAND_BORDER),
+        ('LINEBEFORE', (1, 0), (1, -1), 0.5, BRAND_BORDER),
+        ('LINEBELOW', (0, 1), (-1, 1), 0.5, colors.HexColor('#e2e8f0')),
+        ('LINEBELOW', (0, 3), (-1, 3), 0.5, colors.HexColor('#e2e8f0')),
+        ('TOPPADDING', (0, 0), (-1, -1), 4),
+        ('BOTTOMPADDING', (0, 0), (-1, -1), 4),
+        ('LEFTPADDING', (0, 0), (-1, -1), 10),
+        ('RIGHTPADDING', (0, 0), (-1, -1), 10),
+    ]))
+    elements.append(tabla_ficha)
+    elements.append(Spacer(1, 16))
+
+    # 3. Detalle de Repuestos Adquiridos
+    elements.append(Paragraph("DETALLE DE REPUESTOS Y PRODUCTOS ADQUIRIDOS", label_style))
+    elements.append(Spacer(1, 5))
+
+    filas_venta = [['CANT.', 'DESCRIPCIÓN DEL REPUESTO', 'PRECIO UNIT.', 'SUBTOTAL']]
+    for item in descarga.detalles.all():
+        filas_venta.append([
+            str(item.cantidad),
+            Paragraph(item.producto.nombre, body_style),
+            f"Q {item.precio_unitario:,.2f}",
+            f"Q {item.subtotal:,.2f}"
+        ])
+
+    filas_venta.append(['', 'TOTAL PAGADO:', '', f"Q {descarga.total_descontado:,.2f}"])
+
+    tabla_venta = Table(filas_venta, colWidths=[45, 317, 85, 85], repeatRows=1)
+    tabla_venta.setStyle(TableStyle([
+        ('BACKGROUND', (0, 0), (-1, 0), BRAND_NAVY),
+        ('TEXTCOLOR', (0, 0), (-1, 0), colors.white),
+        ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
+        ('FONTSIZE', (0, 0), (-1, 0), 8.2),
+        ('ALIGN', (0, 0), (0, -1), 'CENTER'),
+        ('ALIGN', (1, -1), (2, -1), 'RIGHT'),
+        ('ALIGN', (2, 0), (-1, -1), 'RIGHT'),
+        ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+        ('FONTSIZE', (0, 1), (-1, -2), 9),
+        ('GRID', (0, 0), (-1, -2), 0.5, BRAND_BORDER),
+        ('ROWBACKGROUNDS', (0, 1), (-1, -2), [colors.white, BRAND_SURFACE]),
+        ('SPAN', (1, -1), (2, -1)),
+        ('BACKGROUND', (1, -1), (-1, -1), BRAND_COLD_LIGHT),
+        ('BOX', (1, -1), (-1, -1), 0.8, BRAND_COLD),
+        ('LINEABOVE', (1, -1), (-1, -1), 2, BRAND_COLD),
+        ('FONTNAME', (1, -1), (-1, -1), 'Helvetica-Bold'),
+        ('FONTSIZE', (1, -1), (2, -1), 9),
+        ('FONTSIZE', (3, -1), (3, -1), 10.5),
+        ('TEXTCOLOR', (1, -1), (-1, -1), BRAND_COLD_DARK),
+        ('TOPPADDING', (0, 0), (-1, -1), 8),
+        ('BOTTOMPADDING', (0, 0), (-1, -1), 8),
+        ('LEFTPADDING', (0, 0), (-1, -1), 8),
+        ('RIGHTPADDING', (0, 0), (-1, -1), 10),
+    ]))
+    elements.append(tabla_venta)
+    elements.append(Spacer(1, 20))
+
+    # 4. Cláusula Legal y Comercial
+    cierre_box = Table(
+        [[Paragraph(
+            f"<b>Emitido por:</b> TECNI SOLUTION &nbsp;&nbsp;|&nbsp;&nbsp; "
+            f"<b>Fecha de emisión:</b> {fecha_emision_doc}<br/>"
+            "<b>Condiciones de venta:</b> Una vez entregados los repuestos y productos, "
+            "<b>no se aceptan cambios ni devoluciones</b>. "
+            "<i>Este comprobante digital respalda la entrega de mercadería en mostrador y "
+            "no sustituye a la factura contable o electrónica (FEL). Precios expresados en Quetzales (GTQ).</i>",
+            note_style
+        )]],
+        colWidths=[532]
+    )
+    cierre_box.setStyle(TableStyle([
+        ('BACKGROUND', (0, 0), (-1, -1), BRAND_SURFACE),
+        ('LINEBEFORE', (0, 0), (0, -1), 3, BRAND_WARM),
+        ('TOPPADDING', (0, 0), (-1, -1), 7),
+        ('BOTTOMPADDING', (0, 0), (-1, -1), 7),
+        ('LEFTPADDING', (0, 0), (-1, -1), 10),
+        ('RIGHTPADDING', (0, 0), (-1, -1), 10),
+    ]))
+    elements.append(cierre_box)
+
+    doc.build(elements, canvasmaker=NumberedBrandCanvas)
+    buffer.seek(0)
+
+    nombre_archivo = nombre_cli.replace(' ', '_')
+    response = HttpResponse(buffer, content_type='application/pdf')
+    response['Content-Disposition'] = f'attachment; filename="Comprobante_Venta_{descarga.id}_{nombre_archivo}.pdf"'
+    return response
 
 
 # ==============================================================================
@@ -833,7 +1044,9 @@ def perfil_cliente(request, cliente_id):
     servicios_cliente = cliente.servicios.select_related('cotizacion').prefetch_related(
         'descargas_repuestos__detalles__producto'
     ).all()
-    descargas_cliente = cliente.descargas.prefetch_related('detalles__producto').all()
+    descargas_cliente = cliente.descargas.select_related(
+        'servicio_tecnico', 'servicio_tecnico__cotizacion'
+    ).prefetch_related('detalles__producto').all()
     productos_disponibles = Producto.objects.filter(activo=True, cantidad__gt=0)
 
     return render(request, 'inventario/perfil_cliente.html', {
@@ -1472,7 +1685,12 @@ def historial_taller(request):
     ).prefetch_related('detalles__producto').all()
 
     if q:
-        q_num = q.lstrip('#').replace('ORD-', '').replace('ord-', '').replace('COT-', '').replace('cot-', '')
+        q_num = (
+            q.lstrip('#')
+            .replace('ORD-', '').replace('ord-', '')
+            .replace('COT-', '').replace('cot-', '')
+            .replace('VTA-', '').replace('vta-', '')
+        )
         filtro_id = Q(id=int(q_num)) if q_num.isdigit() else Q()
 
         qs_servicios = qs_servicios.filter(

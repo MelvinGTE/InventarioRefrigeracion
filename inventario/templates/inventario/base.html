@@ -9,6 +9,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="{% static 'theme.css' %}">
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 220 310'%3E%3Ccircle cx='102' cy='70' r='44' fill='%230284c7'/%3E%3Ccircle cx='102' cy='70' r='34' fill='%23091326' stroke='%2338bdf8' stroke-width='4'/%3E%3Ccircle cx='102' cy='70' r='26' fill='%23f0f9ff'/%3E%3Cpath d='M81 70h42M91.5 51.8l21 36.4M112.5 51.8l-21 36.4' stroke='%230369a1' stroke-width='5' stroke-linecap='round'/%3E%3Cpath d='M14 106c34 46 124 52 152-1 12-23 2-53-18-67 14 20 12 47-6 64-30 26-90 26-128 4z' fill='%230284c7'/%3E%3Cpath d='M14 106c10 62 78 72 128 88 30 10 46 26 52 48 0-30-20-56-58-70-48-18-94-26-122-66z' fill='%23f97316'/%3E%3Ccircle cx='96' cy='240' r='34' fill='%23f97316'/%3E%3Ccircle cx='96' cy='240' r='22' fill='%23091326' stroke='%23fb923c' stroke-width='4'/%3E%3Cpath d='M194 245s12 18 12 27a12 12 0 0 1-24 0c0-9 12-27 12-27z' fill='%23bae6fd'/%3E%3C/svg%3E">
 </head>
 <body>
     <!-- Topbar solo visible en Móvil -->
@@ -38,17 +39,31 @@
                 <span class="mobile-brand-tag">Lo mejor en climatización</span>
             </div>
         </div>
-        <form method="post" action="{% url 'logout' %}">
-            {% csrf_token %}
-            <button type="submit" class="btn btn-sm btn-logout-mobile" title="Cerrar sesión">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
-                    <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path>
-                    <polyline points="16 17 21 12 16 7"></polyline>
-                    <line x1="21" y1="12" x2="9" y2="12"></line>
-                </svg>
-                <span>Salir</span>
-            </button>
-        </form>
+
+        <div class="mobile-user-actions">
+            {% if request.user.is_authenticated %}
+            <div class="mobile-user-chip" title="{{ request.user.get_full_name|default:request.user.username }}">
+                <span class="mobile-user-avatar">
+                    {{ request.user.first_name|default:request.user.username|slice:":1"|upper }}
+                </span>
+                <span class="mobile-user-name">
+                    {{ request.user.first_name|default:request.user.username }}
+                </span>
+            </div>
+            {% endif %}
+
+            <form method="post" action="{% url 'logout' %}" style="margin: 0;">
+                {% csrf_token %}
+                <button type="submit" class="btn btn-sm btn-logout-mobile" title="Cerrar sesión">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                        <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path>
+                        <polyline points="16 17 21 12 16 7"></polyline>
+                        <line x1="21" y1="12" x2="9" y2="12"></line>
+                    </svg>
+                    <span>Salir</span>
+                </button>
+            </form>
+        </div>
     </header>
 
     <div class="app-shell">
